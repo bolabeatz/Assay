@@ -185,6 +185,26 @@ Every command that takes an asset — `scan`, `attestation`, `history`,
 or attested from the CLI. A credit asset whose code merely happens to be XLM
 (`XLM-G…`) is scanned as the ordinary asset it is.
 
+### Scanning many assets with `-from`
+
+`assay scan -from PATH` (or `-from -` for stdin) reads one asset per line,
+skips blank lines and `#` comments, and scans up to `-parallel N` assets at a
+time (default 2, maximum 8), sharing one scanner so the reputation cache warms
+across assets. Output is NDJSON in the same order as the input:
+
+```
+{"asset":"USDC-G…","report":{…}}
+{"asset":"AQUA-G…","error":"…","exit_code":5}
+```
+
+A malformed line is reported in its own object with `exit_code: 2` and does not
+abort the run. The process exit code is 0 when every line succeeded, otherwise
+the most severe class seen, using this precedence (highest first):
+`5` undetermined, `4` upstream unavailable, `3` not found, `2` usage/malformed
+line, `1` generic failure. `-record` works with `-from` and writes all
+upstream responses into the one directory. `-from` cannot be combined with a
+positional asset.
+
 ## assay attestation
 
 Derives the arguments of an on-chain `attest()` call from a live scan. It
