@@ -23,10 +23,16 @@ refused — is the only failure that puts funds at risk. A claim that is **too
 severe** refuses a good asset: bad, but it fails closed, and the holder keeps
 their money.
 
-The fail-closed decision predicates are also stated as bounded proofs under
-`assay-contracts/verification/kani.rs` (Kani, run by `.github/workflows/kani.yml`):
-absence, staleness, clawback below high and u64 age underflow all refuse
-admission, and a quorum needs a positive threshold with no revocation observed.
+The fail-closed decision predicates are also proved with Kani under
+`assay-contracts/verification/kani.rs` (run by `.github/workflows/kani.yml`).
+The harnesses include the same pure decision modules the contract and
+`assay_gate::check_policy` call (`contracts/safety-registry/src/decision.rs`
+and `crates/assay-gate/src/decision.rs`) and quantify over all `u32` and `u64`
+inputs within the function bounds: absence, staleness (when `max_age_secs > 0`),
+forbidden bits, severity ceilings, clawback below high, quorum thresholds and
+freshness all refuse admission, and saturating age arithmetic cannot wrap into
+admission. `max_age_secs == 0` disables freshness in the registry, matching
+its deployed interface; `check_policy` treats zero as a zero-second window.
 
 Almost every verdict below follows from that asymmetry. Denial of service is
 accepted throughout, as long as it is visible. The two things this document
