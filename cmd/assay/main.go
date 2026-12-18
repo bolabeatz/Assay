@@ -1016,6 +1016,10 @@ func runServe(args []string, log *slog.Logger) error {
 	defer func() { _ = historyStore.Close() }()
 
 	httpSrv := newHTTPServer(*addr, srv.Handler())
+	// Open SSE streams only watch the request context, which Shutdown does not
+	// cancel. Registering the server's shutdown hook ends those streams so
+	// Shutdown returns promptly instead of hitting its ten-second deadline.
+	httpSrv.RegisterOnShutdown(srv.Shutdown)
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
@@ -1030,7 +1034,7 @@ func runServe(args []string, log *slog.Logger) error {
 			log.Info("serve: observe: asset list is empty, no scheduled scans")
 		} else {
 			log.Info("serve: observe: scheduled scans enabled", "assets", len(assets), "interval", *observeInterval)
-			go runScheduledObservation(ctx, log, srv.Scanner, srv.History, assets, *observeInterval)
+			go runScheduledObservation(ctx, log, srv.Scanner, srv, assets, *observeInterval)
 		}
 	}
 
@@ -1096,9 +1100,9 @@ func parseAssetListFile(path string) ([]mechanics.Asset, error) {
 
 // runScheduledObservation runs periodic scans of the given assets and appends
 // observations to the history store. It runs until the context is cancelled.
-func runScheduledObservation(ctx context.Context, log *slog.Logger, scanner *scan.Scanner, history *historystore.Store, assets []mechanics.Asset, interval time.Duration) {
+func runScheduledObservation(ctx context.Context, log *slog.Logger, scanner *scan.Scanner, srv *api.Server, assets []mechanics.Asset, interval time.Duration) {
 	// Run an initial scan immediately.
-	scanAll(ctx, log, scanner, history, assets)
+	scanAll(ctx, log, scanner, srv, assets)
 
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
@@ -1108,13 +1112,15 @@ func runScheduledObservation(ctx context.Context, log *slog.Logger, scanner *sca
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			scanAll(ctx, log, scanner, history, assets)
+			scanAll(ctx, log, scanner, srv, assets)
 		}
 	}
 }
 
-// scanAll scans all assets sequentially and appends observations to history.
-func scanAll(ctx context.Context, log *slog.Logger, scanner *scan.Scanner, history *historystore.Store, assets []mechanics.Asset) {
+// scanAll scans all assets sequentially and records observations through the
+// server, so a transition found by a scheduled scan reaches SSE clients the
+// same way a manual scan does.
+func scanAll(ctx context.Context, log *slog.Logger, scanner *scan.Scanner, srv *api.Server, assets []mechanics.Asset) {
 	for _, asset := range assets {
 		select {
 		case <-ctx.Done():
@@ -1131,10 +1137,11 @@ func scanAll(ctx context.Context, log *slog.Logger, scanner *scan.Scanner, histo
 			continue
 		}
 
-		// Record observation in history store.
-		if history != nil {
+		// Record observation through the server so any transition is
+		// published to SSE clients exactly once.
+		if srv != nil && srv.History != nil {
 			obs := temporal.ObservationFromReport(report)
-			if err := history.Append(obs); err != nil {
+			if err := srv.RecordObservation(asset.String(), obs); err != nil {
 				log.Error("scheduled scan: history append failed", "asset", asset.String(), "err", err)
 			}
 		}

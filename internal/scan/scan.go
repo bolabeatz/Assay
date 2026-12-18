@@ -26,6 +26,7 @@ import (
 	"github.com/use-assay/assay/internal/sacadmin"
 	"github.com/use-assay/assay/internal/sep1"
 	"github.com/use-assay/assay/internal/stellarexpert"
+	"github.com/use-assay/assay/internal/version"
 )
 
 // DefaultFetchTimeout is the maximum duration allocated to any single source fetch.
@@ -797,6 +798,9 @@ func (s *Scanner) ScanWithSubject(ctx context.Context, a mechanics.Asset) (*mech
 func bindScanner(rep *mechanics.Report, err error) (*mechanics.Report, error) {
 	if rep != nil {
 		rep.ScannerBound = true
+		// The build that produced the report, outside the evidence preimage
+		// so hashes stay stable (#764).
+		rep.ScannerVersion = version.Report()
 	}
 	return rep, err
 }
@@ -810,6 +814,12 @@ func (s *Scanner) SubjectWithHolder(ctx context.Context, a mechanics.Asset, hold
 		return nil, err
 	}
 	if holder == "" {
+		return sub, nil
+	}
+	// A C… holder is a contract: its balance is a SAC storage entry read over
+	// RPC, not a Horizon trustline (issue #619).
+	if IsContractHolder(holder) {
+		s.fillContractHolder(ctx, sub, a, holder)
 		return sub, nil
 	}
 	// An M… holder is a virtual account: it has no ledger entry, so the
