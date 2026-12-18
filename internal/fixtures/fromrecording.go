@@ -64,7 +64,7 @@ func ConvertRecording(recordingDir, subject, root string) error {
 		}
 		writeFile := func(name string, data []byte) error {
 			if err := os.WriteFile(filepath.Join(dest, name), data, 0o644); err != nil {
-				return err
+				return fmt.Errorf("from-recording: write %s: %w", name, err)
 			}
 			rows = append(rows, recRow{File: subject + "/" + name, URL: e.URL, Captured: captured})
 			return nil
@@ -78,15 +78,16 @@ func ConvertRecording(recordingDir, subject, root string) error {
 				assetEntry = e
 			}
 		case strings.Contains(path, "/accounts/"):
-			if e.Status == 404 {
-				if err := writeFile("account.404", []byte("HTTP 404\n")); err != nil {
-					return err
-				}
-			} else if e.Status == 200 {
+			switch e.Status {
+			case 200:
 				if err := writeFile("account.json", normalizeJSON(body, nil)); err != nil {
 					return err
 				}
-			} else {
+			case 404:
+				if err := writeFile("account.404", []byte("HTTP 404\n")); err != nil {
+					return err
+				}
+			default:
 				if err := writeFile("account.json.err", []byte(fmt.Sprintf("HTTP %d\n", e.Status))); err != nil {
 					return err
 				}
@@ -175,10 +176,10 @@ func ConvertRecording(recordingDir, subject, root string) error {
 	}
 	mb, err := json.MarshalIndent(metadata, "", "  ")
 	if err != nil {
-		return err
+		return fmt.Errorf("from-recording: encode metadata.json: %w", err)
 	}
 	if err := os.WriteFile(filepath.Join(dest, "metadata.json"), append(mb, '\n'), 0o644); err != nil {
-		return err
+		return fmt.Errorf("from-recording: write metadata.json: %w", err)
 	}
 
 	if err := appendProvenance(root, rows); err != nil {
@@ -266,7 +267,7 @@ func appendManifestSubject(root, subject, assetID string, rep *mechanics.Report,
 	manifest["subjects"] = append(subjects, entry)
 	out, err := json.MarshalIndent(manifest, "", "  ")
 	if err != nil {
-		return err
+		return fmt.Errorf("from-recording: encode manifest.json: %w", err)
 	}
 	if err := os.WriteFile(path, append(out, '\n'), 0o644); err != nil {
 		return fmt.Errorf("from-recording: write manifest.json: %w", err)

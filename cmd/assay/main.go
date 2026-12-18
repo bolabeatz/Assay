@@ -336,7 +336,7 @@ func runScanFrom(path string, parallel int, d commandDeps, scanFn func(context.C
 		if err != nil {
 			return fmt.Errorf("scan -from: %w", err)
 		}
-		defer f.Close()
+		defer func() { _ = f.Close() }()
 		reader = f
 	}
 
